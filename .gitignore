@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+backend/media/
+backend/exports/
+backend/tmp/
+*.db
+*.log
+
+# Node
+node_modules/
+.next/
+out/
+frontend/.next/
+frontend/node_modules/
+*.tsbuildinfo
+
+# Env
+.env
+.env.local
+!.env.example
+
+# OS
+.DS_Store
+Thumbs.db
