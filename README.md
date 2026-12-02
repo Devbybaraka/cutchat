@@ -27,6 +27,88 @@ text overlays and a music/voiceover bed. Chat for the big moves, the timeline fo
 
 ---
 
+## How you get a video edited
+
+One loop: **put media on the timeline → say what you want (or set the strip) → the worker renders it →
+download or revise.** No frame is edited in the browser; the page only uploads sources, queues a job
+and shows you the result.
+
+### 1. Run the three pieces
+
+| Piece | Command (from `backend/` unless noted) | Job |
+| ----- | -------------------------------------- | --- |
+| API | `uvicorn app.main:app --reload --port 8000` | Uploads, chat turns, job status, serves the MP4 |
+| Worker | `python -m app.worker` | Claims `queued` jobs and runs FFmpeg |
+| Web | `cd frontend && npm run dev` | Chat, timeline, output cards |
+
+If the worker is not running, a job sits at `queued` forever — that is the usual "nothing happens".
+
+### 2. Add your sources
+
+Press **+ Add media** (or the **+** beside the chat box) and pick video and audio files. Each file goes
+up in 4 MB chunks, retries dropped parts and resumes after a reload; FFprobe then reads its duration
+and dimensions and it appears as a block on the timeline strip. The first clip is `main`, extra video
+is appended, and audio becomes a music bed, a voiceover or a waveform (`audiogram`) depending on what
+else is on the timeline and what you ask for. Trimming, speed, look, transition, mute and order on the
+strip are optional — the chat sentence is enough on its own.
+
+### 3. Say the edit, or press Render edit
+
+Type one sentence and hit Enter, for example:
+
+> cut the boring parts, cinematic look, fades between clips, yellow captions, 9:16
+
+or leave the box alone and press **Render edit** with the strip set up the way you want. Both do the
+same thing: `POST /api/projects/:id/chat` with `upload_ids` and a `settings` object. A phrase in the
+sentence overrides the matching toolbar value ("make it black and white" beats the **Look** menu).
+
+### 4. The turn answers immediately
+
+The API stores your message, writes a `RenderJob` with status `queued` and a **seed plan** (the
+timeline exactly as the UI sees it), and returns the job id. The browser polls `GET /api/jobs/:id`
+for `status`, `stage`, `progress` and the final `plan` — the render itself never blocks the request.
+
+### 5. The worker edits the video
+
+The stage text under the card is the pipeline talking:
+
+| Stage you see | What is happening |
+| ------------- | ----------------- |
+| Reading your media | FFprobe every source: duration, rotation-corrected size, fps, audio stream |
+| Shaping the edit | Seed plan + your sentence merged (rules, then optional LLM), clips bound to real assets |
+| Listening to clip 1/3… | Audio decoded to 16 kHz mono and transcribed with word timestamps (cached per upload) |
+| Detecting dead air in clip 1 | `silencedetect` finds the pauses; filler words come from the transcript |
+| Locking the cuts to the beat | The music bed's BPM and phase are found, then each cut is pulled back onto a beat |
+| Reusing clip 2/3 | That clip's digest is already in `media/cache/clips` — no re-encode |
+| Building clip 2/3 | Trim, speed, look, mute, canvas and waveform rendered, then cached |
+| Joining clips | `concat` for hard cuts, `xfade` + `acrossfade` for transitions |
+| Captions, grade and audio | ASS captions burned, speech normalised to −16 LUFS, music ducked, H.264 + AAC + faststart |
+| Making the thumbnail | One poster frame for the card |
+| Ready | `status: done` with the file path and the stats the card shows |
+
+### 6. Take the result
+
+The finished file appears as a card in the **Output** column with a poster, the plan chips (aspect,
+look, captions, music, hook) and the numbers (final length, time trimmed, cuts, caption cues,
+resolution). **Download MP4** saves it, **Open in new tab** streams it from
+`GET /api/jobs/:id/video` with byte-range support.
+
+### 7. Revise instead of starting over
+
+Either use the card's revise box ("make it black and white", "fade between clips") or change the
+strip and press **Render edit** again. The new job starts from the previous job's plan, reuses the
+cached transcripts, and re-encodes only the clips whose trim/speed/look/canvas actually changed — the
+job stats report that as `clip_cache: {hits, misses}`.
+
+### Where it has to run
+
+FFmpeg and the worker live on the host running the backend. The Vercel deployment hosts only the
+Next.js frontend, whose `/api/*` is proxied to `BACKEND_URL`; a deployed page therefore needs a
+backend host that has FFmpeg **and** a `BACKEND_URL` pointing at it. The default
+`http://127.0.0.1:8000` only means "the API on this same computer".
+
+---
+
 ## Stack
 
 | Layer     | Choice                                                              |
