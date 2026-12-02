@@ -8,6 +8,7 @@ backend/exports/
 backend/tmp/
 *.db
 *.log
+.local-logs/
 
 # Node
 node_modules/
@@ -25,3 +26,6 @@ frontend/node_modules/
 # OS
 .DS_Store
 Thumbs.db
+
+# local tunnel binary
+tools/

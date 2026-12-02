@@ -13,6 +13,6 @@ aiosqlite>=0.20          # SQLite fallback for a quick local run
 # Outbound HTTP (optional LLM planner)
 httpx>=0.27
 
-# Transcription (heavy — ~1 GB with torch/ctranslate2 wheels).
-# The pipeline degrades gracefully to FFmpeg silence detection without it.
-faster-whisper>=1.0.3
+# Transcription (captions, filler words) is intentionally NOT installed here:
+# it is ~1 GB and optional. See requirements-optional.txt. Without it the
+# backend still runs and trims silence with FFmpeg alone.

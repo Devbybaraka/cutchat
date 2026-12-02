@@ -1,0 +1,10 @@
+# Optional, heavy: word-level transcription.
+#
+# Needed for captions, filler-word removal and the transcript in the preview.
+# Without it the app still runs: the pipeline trims silence with FFmpeg and
+# skips captions.
+#
+#   backend/.venv/Scripts/python.exe -m pip install -r backend/requirements-optional.txt
+#
+# ~1 GB of wheels (ctranslate2 + tokenizers) plus the model download on first use.
+faster-whisper>=1.0.3

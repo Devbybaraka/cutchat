@@ -168,12 +168,14 @@ and writes `status`, `stage` and `progress` back for the UI to poll.
 
 ```
 .
+├── start-local.bat / .ps1 / .sh # one-command local setup + 3 processes
 ├── docker-compose.yml          # PostgreSQL 16 for local dev
 ├── .env.example                # every setting, backend + frontend
 ├── backend
-│   ├── requirements.txt
+│   ├── requirements.txt        # core (light); Whisper lives in requirements-optional.txt
+│   ├── requirements-optional.txt  # faster-whisper: captions + filler removal
 │   ├── assets/music/           # drop royalty-free tracks here (optional)
-│   ├── scripts/                # offline + real-render verification
+│   ├── scripts/                # bootstrap_env + offline/render verification
 │   └── app
 │       ├── main.py             # FastAPI app, /api/health
 │       ├── config.py           # pydantic-settings
@@ -208,6 +210,49 @@ and writes `status`, `stage` and `progress` back for the UI to poll.
 
 ---
 
+## Quick start (one command)
+
+```bash
+start-local.bat                          # Windows: double-click it, or run it from a terminal
+powershell -ExecutionPolicy Bypass -File .\start-local.ps1
+./start-local.sh                         # Git Bash, macOS, Linux
+```
+
+The script is safe to re-run and does the whole first run for you:
+
+1. creates `backend/.venv` and installs `backend/requirements.txt` (the light set — Whisper is optional);
+2. writes `backend/.env` and `frontend/.env.local` **if they are missing** — existing files are never touched;
+3. runs `npm install` in `frontend/` when `node_modules` is absent;
+4. starts all three processes: `uvicorn app.main:app --reload --port 8000`, `python -m app.worker` and
+   `npm run dev` on port 3000.
+
+Then open <http://localhost:3000>. On Windows each process gets its own console window — close them
+to stop everything. The bash script writes to `.local-logs/{api,worker,web}.log`, and Ctrl+C stops all
+three.
+
+**No database setup.** With no `DATABASE_URL` set, the backend uses SQLite at `backend/cutchat.db` and
+creates its tables on first start. Point `DATABASE_URL` at Postgres in `backend/.env` whenever you want
+the shared setup (see `.env.example`).
+
+**FFmpeg.** Put it on `PATH`, or drop a build inside the repo — the backend looks in `ffmpeg/bin`,
+`bin`, `ffmpeg`, `tools/ffmpeg/bin` and `vendor/ffmpeg/bin` before giving up. Without it the app still
+boots and uploads work; renders fail at the compose step.
+
+**Captions and filler removal** need the optional Whisper extra (one-off, ~1 GB):
+
+```bash
+# Windows
+backend\.venv\Scripts\python.exe -m pip install -r backend\requirements-optional.txt
+# macOS / Linux
+backend/.venv/bin/python -m pip install -r backend/requirements-optional.txt
+```
+
+Without it the pipeline still trims silence with FFmpeg and burns title cards — it just has no
+transcript, so no auto captions. The rest of this section is the manual setup, if you would rather run
+the pieces yourself.
+
+---
+
 ## Setup
 
 ### 0. Prerequisites
@@ -219,7 +264,7 @@ and writes `status`, `stage` and `progress` back for the UI to poll.
   - macOS: `brew install ffmpeg`
   - Debian/Ubuntu: `sudo apt install ffmpeg`
   - Needs libass for burned-in captions (full builds have it)
-- **PostgreSQL 16** — or skip it and use the SQLite fallback
+- **PostgreSQL 16** — optional; SQLite is the default and needs nothing
 
 ### 1. Database
 
@@ -249,13 +294,15 @@ pip install -r requirements.txt
 cp ../.env.example .env            # then edit DATABASE_URL if needed
 ```
 
-`faster-whisper` pulls in CTranslate2 and is a ~1 GB install. If you want a fast first run, install
-the rest and skip it — the pipeline still trims silence and burns text overlays, it just has no
-transcript and therefore no auto captions:
+`backend/requirements.txt` is the light set. `faster-whisper` lives in
+`backend/requirements-optional.txt` because it pulls in CTranslate2 for a ~1 GB install: skip it and
+the pipeline still trims silence and burns text overlays, it just has no transcript and therefore no
+auto captions:
 
 ```bash
-pip install fastapi "uvicorn[standard]" python-multipart pydantic pydantic-settings \
-  "sqlalchemy[asyncio]" asyncpg aiosqlite httpx
+pip install -r requirements.txt
+# optional: word-level captions
+pip install -r requirements-optional.txt
 ```
 
 Run the API:
@@ -468,7 +515,7 @@ Backend (`backend/.env`) — see `.env.example` for the full list.
 
 | Variable | Default | Notes |
 | -------- | ------- | ----- |
-| `DATABASE_URL` | `postgresql+asyncpg://cutchat:cutchat@localhost:5432/cutchat` | Use `sqlite+aiosqlite:///./cutchat.db` to skip Postgres |
+| `DATABASE_URL` | `sqlite+aiosqlite:///./cutchat.db` | SQLite needs no setup; use `postgresql+asyncpg://cutchat:cutchat@localhost:5432/cutchat` for Postgres |
 | `MEDIA_ROOT` | `./media` | Uploads, work dirs, renders, thumbs |
 | `FFMPEG_BIN` / `FFPROBE_BIN` | `ffmpeg` / `ffprobe` | Absolute path if not on `PATH` |
 | `WHISPER_MODEL` | `small` | `tiny` is ~10× faster; `medium`/`large-v3` are better |
@@ -508,9 +555,12 @@ voiceover or an audiogram.
 
 ## Verifying your setup
 
-Two scripts live in `backend/scripts/` (run them from `backend/` with the venv active):
+Scripts live in `backend/scripts/` (run them from `backend/` with the venv active):
 
 ```bash
+# writes backend/.env and frontend/.env.local if they are missing (start-local calls this)
+python scripts/bootstrap_env.py
+
 # prompt parsing, silence/filler trimming, timeline remap and ASS output — no FFmpeg needed
 python scripts/check_pipeline_math.py
 
